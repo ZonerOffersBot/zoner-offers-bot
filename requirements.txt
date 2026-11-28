@@ -1,4 +1,4 @@
-python-telegram-bot[webhooks,job-queue]==21.9
+python-telegram-bot[webhooks,job-queue]==22.8
 uvicorn==0.34.0
 starlette==0.45.3
 apscheduler==3.10.4
