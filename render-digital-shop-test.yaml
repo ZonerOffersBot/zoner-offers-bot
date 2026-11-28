@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: digital-shop-test
+    runtime: python
+    plan: free
+    branch: digital-shop-migration
+    buildCommand: pip install -r requirements-digital-shop.txt && python -m compileall -q digital_shop_main.py shop_db.py shop_services.py tests && python -m unittest discover -s tests -v
+    startCommand: python digital_shop_main.py
+    healthCheckPath: /health
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: TEST_DATABASE_URL
+        sync: false
+      - key: SHOP_TEST_MODE
+        value: "1"
+      - key: PAYMENTS_ENABLED
+        value: "0"
+      - key: ADMIN_IDS
+        sync: false
+      - key: PYTHON_VERSION
+        value: "3.11.9"
