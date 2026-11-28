@@ -232,6 +232,14 @@ def init_db():
         user_id INTEGER PRIMARY KEY,
         enabled INTEGER NOT NULL DEFAULT 1
     )""")
+    # User saved deals are additive and isolated from publishing/offer history.
+    con.execute("""CREATE TABLE IF NOT EXISTS saved_offers (
+        user_id INTEGER NOT NULL,
+        offer_id INTEGER NOT NULL,
+        saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(user_id, offer_id)
+    )""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_saved_offers_user ON saved_offers(user_id, saved_at DESC)")
     # Publish history lets the scheduler safely reuse cached/older deal data
     # after the allowed 2-hour freshness window without doing live scraping.
     con.execute("""CREATE TABLE IF NOT EXISTS publish_history (
@@ -366,6 +374,81 @@ def get_offers(category=None, price_max=None, price_min=None, limit=20):
     ).fetchall()
     con.close()
     return rows
+
+def is_offer_saved(user_id, offer_id):
+    con = db()
+    try:
+        return con.execute(
+            "SELECT 1 FROM saved_offers WHERE user_id=? AND offer_id=? LIMIT 1",
+            (int(user_id), int(offer_id)),
+        ).fetchone() is not None
+    finally:
+        con.close()
+
+
+def toggle_saved_offer(user_id, offer_id):
+    con = db()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        exists = con.execute(
+            "SELECT 1 FROM saved_offers WHERE user_id=? AND offer_id=?",
+            (int(user_id), int(offer_id)),
+        ).fetchone()
+        if exists:
+            con.execute(
+                "DELETE FROM saved_offers WHERE user_id=? AND offer_id=?",
+                (int(user_id), int(offer_id)),
+            )
+            saved = False
+        else:
+            valid = con.execute("SELECT 1 FROM offers WHERE id=?", (int(offer_id),)).fetchone()
+            if not valid:
+                con.rollback()
+                return None
+            con.execute(
+                "INSERT OR IGNORE INTO saved_offers(user_id, offer_id) VALUES(?,?)",
+                (int(user_id), int(offer_id)),
+            )
+            saved = True
+        con.commit()
+        return saved
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def get_saved_offers(user_id, limit=20):
+    con = db()
+    try:
+        return con.execute(
+            "SELECT o.* FROM saved_offers s JOIN offers o ON o.id=s.offer_id "
+            "WHERE s.user_id=? ORDER BY datetime(s.saved_at) DESC LIMIT ?",
+            (int(user_id), max(1, min(int(limit), 50))),
+        ).fetchall()
+    finally:
+        con.close()
+
+
+def search_published_offers(term, limit=15):
+    term = (term or "").strip()[:80]
+    if len(term) < 2:
+        return []
+    pattern = "%" + term.replace("%", "\\%").replace("_", "\\_") + "%"
+    con = db()
+    try:
+        return con.execute(
+            "SELECT o.* FROM offers o JOIN "
+            "(SELECT offer_id, MAX(published_at) AS last_published FROM publish_history GROUP BY offer_id) ph "
+            "ON ph.offer_id=o.id WHERE o.title LIKE ? ESCAPE '\\' OR o.source LIKE ? ESCAPE '\\' "
+            "OR o.category LIKE ? ESCAPE '\\' OR o.description LIKE ? ESCAPE '\\' "
+            "ORDER BY datetime(ph.last_published) DESC LIMIT ?",
+            (pattern, pattern, pattern, pattern, max(1, min(int(limit), 30))),
+        ).fetchall()
+    finally:
+        con.close()
+
 
 def get_offers_for_view(category=None, price_filter=None, limit=None):
     # Retention/display caps requested for source + normal published offers:
@@ -853,9 +936,12 @@ def offer_text(row):
         text += f"\n\n📝 <b>Description:</b> {description[:700]}"
     return text + f"\n🏷️ {category}\n\n⚡ Check price before checkout; offers can change."
 
-def offer_markup(row, back="offers"):
+def offer_markup(row, back="offers", user_id=None):
+    saved = bool(user_id is not None and is_offer_saved(user_id, row["id"]))
+    save_label = "⭐ Remove from Saved" if saved else "⭐ Save Deal"
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("🛒 Buy / View Deal", url=row["url"])],
+        [InlineKeyboardButton(save_label, callback_data=f"save_offer_{row['id']}")],
         [InlineKeyboardButton("⬅️ Back to Deals", callback_data=back)],
         [InlineKeyboardButton("🏠 Main Menu", callback_data="back")],
     ])
@@ -950,8 +1036,9 @@ def bottom_user_keyboard(user_id=None):
     return ReplyKeyboardMarkup([
         [KeyboardButton("🛍️ Latest Deals", style="success"), KeyboardButton("🏷️ Categories", style="primary")],
         [KeyboardButton("💰 Price Filter", style="primary"), KeyboardButton(notify, style="success" if notifications_enabled else "danger")],
+        [KeyboardButton("🔎 Search Deals", style="primary"), KeyboardButton("⭐ Saved Deals", style="success")],
         [KeyboardButton("🤖 AI Deal Hunter", style="primary"), KeyboardButton("🆘 Help", style="danger")],
-    ], resize_keyboard=True, is_persistent=True, input_field_placeholder="Choose an option…")
+    ], resize_keyboard=True, is_persistent=True, input_field_placeholder="Find or save deals…")
 
 
 async def bottom_menu_handler(update, context):
@@ -959,7 +1046,25 @@ async def bottom_menu_handler(update, context):
     if not message or not user or not message.text:
         return
     label = message.text.strip()
-    if label not in {"🛍️ Latest Deals", "🏷️ Categories", "💰 Price Filter", "🔔 Notifications ON", "🔕 Notifications OFF", "🤖 AI Deal Hunter", "🆘 Help"}:
+    # Complete an active search before interpreting the text as a menu action.
+    if context.user_data.get("deal_search_active") and not label.startswith("/"):
+        context.user_data.pop("deal_search_active", None)
+        term = label[:80]
+        rows = search_published_offers(term)
+        if rows:
+            await message.reply_text(
+                f"🔎 <b>Search results for:</b> {html.escape(term)}\n\nSelect a deal:",
+                parse_mode=ParseMode.HTML,
+                reply_markup=offer_buttons(rows, "back"),
+            )
+        else:
+            await message.reply_text(
+                f"😕 No published deals found for <b>{html.escape(term)}</b>. Try another product name.",
+                parse_mode=ParseMode.HTML,
+                reply_markup=bottom_user_keyboard(user.id),
+            )
+        return
+    if label not in {"🛍️ Latest Deals", "🏷️ Categories", "💰 Price Filter", "🔔 Notifications ON", "🔕 Notifications OFF", "🔎 Search Deals", "⭐ Saved Deals", "🤖 AI Deal Hunter", "🆘 Help"}:
         return
     if not is_user_verified(user.id) and not is_admin(update):
         await message.reply_text(join_gate_text(), parse_mode=ParseMode.HTML, reply_markup=join_gate_markup())
@@ -978,6 +1083,27 @@ async def bottom_menu_handler(update, context):
         value = 0 if subscriber_enabled(user.id) else 1
         save_subscriber(user.id, value)
         await message.reply_text("🔔 Notifications are now <b>ON</b>." if value else "🔕 Notifications are now <b>OFF</b>.", parse_mode=ParseMode.HTML, reply_markup=bottom_user_keyboard(user.id))
+    elif label == "🔎 Search Deals":
+        context.user_data["deal_search_active"] = True
+        await message.reply_text(
+            "🔎 <b>Search Deals</b>\n\nSend a product name, brand, retailer or category. Example: <code>wireless earbuds</code>.",
+            parse_mode=ParseMode.HTML,
+            reply_markup=bottom_user_keyboard(user.id),
+        )
+    elif label == "⭐ Saved Deals":
+        rows = get_saved_offers(user.id)
+        if rows:
+            await message.reply_text(
+                "⭐ <b>Your Saved Deals</b>\n\nSelect a saved offer:",
+                parse_mode=ParseMode.HTML,
+                reply_markup=offer_buttons(rows, "saved_offers"),
+            )
+        else:
+            await message.reply_text(
+                "⭐ <b>Your Saved Deals</b>\n\nYou haven't saved any offers yet. Open a deal and tap ⭐ Save Deal.",
+                parse_mode=ParseMode.HTML,
+                reply_markup=bottom_user_keyboard(user.id),
+            )
     elif label == "🤖 AI Deal Hunter":
         await message.reply_text("🤖 <b>AI Deal Hunter</b>\n\nZoner checks public deal sources, detects discount signals, scores deal quality and filters duplicates.\n\nPublishing interval: 5 minutes.", parse_mode=ParseMode.HTML, reply_markup=bottom_user_keyboard(user.id))
     elif label == "🆘 Help":
@@ -988,7 +1114,8 @@ async def help_command(update, context):
     await update.message.reply_text(
         "🆘 <b>Zoner Offers AI</b>\n\n"
         "The bot continuously checks public deal/news feeds, scores candidates, removes duplicates and publishes fresh deals.\n\n"
-        "🛍️ Latest Deals — browse\n🏷️ Categories — filter\n🔔 Notifications — alerts\n"
+        "🛍️ Latest Deals — browse\n🏷️ Categories — filter\n💰 Price Filter — set a budget\n"
+        "🔎 Search Deals — find products\n⭐ Saved Deals — keep favourites\n🔔 Notifications — alerts\n"
         "🤖 AI Deal Hunter — how discovery works\n🛒 Buy / View Deal — open source offer.",
         parse_mode=ParseMode.HTML, reply_markup=main_menu(update.effective_user.id))
 
@@ -1137,13 +1264,48 @@ async def _button_handler_impl(update, context):
             "Zoner checks multiple public deal sources automatically, detects discount signals, scores deal quality, filters duplicates and publishes only stronger candidates.\n\n"
             f"⏱️ Auto publishing: every 5 minutes\n🎯 Minimum score: {MIN_DEAL_SCORE}/100",
             parse_mode=ParseMode.HTML, reply_markup=main_menu(query.from_user.id)); return
+    if data == "saved_offers":
+        rows = get_saved_offers(query.from_user.id)
+        if rows:
+            await query.edit_message_text(
+                "⭐ <b>Your Saved Deals</b>\n\nSelect a saved offer:",
+                parse_mode=ParseMode.HTML,
+                reply_markup=offer_buttons(rows, "back"),
+            )
+        else:
+            await query.edit_message_text(
+                "⭐ <b>Your Saved Deals</b>\n\nNo saved offers yet.",
+                parse_mode=ParseMode.HTML,
+                reply_markup=main_menu(query.from_user.id),
+            )
+        return
+    if data.startswith("save_offer_"):
+        try:
+            offer_id = int(data[len("save_offer_"):])
+            saved = toggle_saved_offer(query.from_user.id, offer_id)
+        except (TypeError, ValueError, sqlite3.Error):
+            log.exception("Could not toggle saved offer")
+            await query.answer("Could not update saved deals. Try again.", show_alert=True)
+            return
+        row = get_offer(offer_id)
+        if not row or saved is None:
+            await query.answer("This offer is no longer available.", show_alert=True)
+            return
+        await query.answer("⭐ Saved to your list." if saved else "Removed from saved deals.")
+        await query.edit_message_text(
+            offer_text(row),
+            parse_mode=ParseMode.HTML,
+            reply_markup=offer_markup(row, user_id=query.from_user.id),
+        )
+        return
+
     if data.startswith("offer_"):
         try: offer_id = int(data[6:])
         except ValueError: return
         row = get_offer(offer_id)
         if not row:
             await query.edit_message_text("❌ This offer is no longer available.", reply_markup=main_menu(query.from_user.id)); return
-        await query.edit_message_text(offer_text(row), parse_mode=ParseMode.HTML, reply_markup=offer_markup(row)); return
+        await query.edit_message_text(offer_text(row), parse_mode=ParseMode.HTML, reply_markup=offer_markup(row, user_id=query.from_user.id)); return
     if data == "notifications":
         new_value = 0 if subscriber_enabled(query.from_user.id) else 1
         save_subscriber(query.from_user.id, new_value)
