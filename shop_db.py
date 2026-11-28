@@ -126,3 +126,74 @@ async def enqueue_broadcast(admin_id, message, bot_id="default", payload=None):
     import json
     async with pool().acquire() as conn:
         return await conn.fetchval("INSERT INTO broadcast_jobs(created_by,message,bot_id,payload) VALUES($1,$2,$3,$4::jsonb) RETURNING id", admin_id, message, bot_id, json.dumps(payload or {}))
+
+
+async def close():
+    global _pool
+    if _pool is not None:
+        await _pool.close()
+        _pool = None
+
+async def stock_count(product_id):
+    async with pool().acquire() as c:
+        return await c.fetchval("SELECT count(*) FROM stock_items WHERE product_id=$1 AND status='available' AND (expires_at IS NULL OR expires_at>now())",product_id)
+
+async def add_product(name,description,price_paise):
+    if price_paise<0 or not name.strip(): raise ValueError("Invalid product details.")
+    async with pool().acquire() as c:
+        return await c.fetchval("INSERT INTO products(name,description,price_paise) VALUES($1,$2,$3) RETURNING id",name.strip()[:180],description[:4000],price_paise)
+
+async def add_stock(product_id,payload):
+    payload=payload.strip()
+    if not payload: raise ValueError("Stock payload is empty.")
+    async with pool().acquire() as c:
+        exists=await c.fetchval("SELECT 1 FROM products WHERE id=$1",product_id)
+        if not exists: raise ValueError("Product not found.")
+        status=await c.execute("INSERT INTO stock_items(product_id,payload,payload_hash) VALUES($1,$2,$3) ON CONFLICT(payload_hash) DO NOTHING",product_id,payload,hash_payload(payload))
+        if status.endswith("0"): raise ValueError("Duplicate stock payload.")
+async def list_orders(user_id,limit=20):
+    async with pool().acquire() as c:
+        return await c.fetch("SELECT id,total_paise,status,created_at FROM orders WHERE user_id=$1 ORDER BY created_at DESC LIMIT $2",user_id,limit)
+async def get_order(user_id,order_id):
+    async with pool().acquire() as c:
+        return await c.fetchrow("SELECT id,total_paise,status,created_at FROM orders WHERE id=$1::uuid AND user_id=$2",str(order_id),user_id)
+async def register_referral(referrer_id,referred_id):
+    if referrer_id==referred_id: return False
+    async with pool().acquire() as c:
+        async with c.transaction():
+            exists=await c.fetchval("SELECT 1 FROM referrals WHERE referred_id=$1",referred_id)
+            if exists: return False
+            valid=await c.fetchval("SELECT 1 FROM shop_users WHERE user_id=$1",referrer_id)
+            if not valid: return False
+            await c.execute("INSERT INTO referrals(referrer_id,referred_id) VALUES($1,$2)",referrer_id,referred_id)
+            return True
+async def create_support(user_id,message):
+    async with pool().acquire() as c:
+        return await c.fetchval("INSERT INTO support_tickets(user_id,subject,message) VALUES($1,$2,$3) RETURNING id",user_id,message[:80],message[:4000])
+async def create_deposit(user_id,amount_paise,utr):
+    if amount_paise<=0: raise ValueError("Amount must be positive.")
+    async with pool().acquire() as c:
+        return await c.fetchval("INSERT INTO deposits(user_id,amount_paise,utr) VALUES($1,$2,$3) RETURNING id",user_id,amount_paise,utr)
+async def review_deposit(deposit_id,admin_id,approve):
+    async with pool().acquire() as c:
+        async with c.transaction():
+            row=await c.fetchrow("SELECT * FROM deposits WHERE id=$1 AND status='pending' FOR UPDATE",deposit_id)
+            if not row: raise ValueError("Pending deposit not found.")
+            status="approved" if approve else "rejected"
+            await c.execute("UPDATE deposits SET status=$2,reviewed_by=$3,reviewed_at=now() WHERE id=$1",deposit_id,status,admin_id)
+            if approve:
+                await c.execute("UPDATE wallets SET balance_paise=balance_paise+$2,updated_at=now() WHERE user_id=$1",row["user_id"],row["amount_paise"])
+                await c.execute("INSERT INTO wallet_ledger(user_id,amount_paise,direction,reason,reference) VALUES($1,$2,'credit','Admin-approved deposit',$3)",row["user_id"],row["amount_paise"],"deposit:"+str(deposit_id))
+            return status
+async def pending_deposits():
+    async with pool().acquire() as c: return await c.fetch("SELECT * FROM deposits WHERE status='pending' ORDER BY id LIMIT 30")
+async def pending_refunds():
+    async with pool().acquire() as c: return await c.fetch("SELECT * FROM refund_requests WHERE status='pending' ORDER BY id LIMIT 30")
+async def admin_credit(user_id,amount_paise,admin_id):
+    if amount_paise<=0: raise ValueError("Amount must be positive.")
+    async with pool().acquire() as c:
+        async with c.transaction():
+            await c.execute("INSERT INTO wallets(user_id) VALUES($1) ON CONFLICT DO NOTHING",user_id)
+            await c.execute("UPDATE wallets SET balance_paise=balance_paise+$2,updated_at=now() WHERE user_id=$1",user_id,amount_paise)
+            await c.execute("INSERT INTO wallet_ledger(user_id,amount_paise,direction,reason,reference) VALUES($1,$2,'credit','Admin wallet credit',$3)",user_id,amount_paise,"admin:"+str(uuid.uuid4()))
+            await c.execute("INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,'wallet_credit','user',$2)",admin_id,str(user_id))
