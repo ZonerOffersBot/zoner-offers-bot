@@ -965,19 +965,19 @@ async def bottom_menu_handler(update, context):
     if label == "🛍️ Latest Deals":
         rows = get_offers_for_view()
         if rows:
-            await message.reply_text("🛍️ <b>Latest Deals</b>\\n\\n👇 Select a deal:", parse_mode=ParseMode.HTML, reply_markup=offer_buttons(rows, "back"))
+            await message.reply_text("🛍️ <b>Latest Deals</b>\n\n👇 Select a deal:", parse_mode=ParseMode.HTML, reply_markup=offer_buttons(rows, "back"))
         else:
-            await message.reply_text("🛍️ <b>Latest Deals</b>\\n\\n😕 No matching offers yet.", parse_mode=ParseMode.HTML, reply_markup=bottom_user_keyboard(user.id))
+            await message.reply_text("🛍️ <b>Latest Deals</b>\n\n😕 No matching offers yet.", parse_mode=ParseMode.HTML, reply_markup=bottom_user_keyboard(user.id))
     elif label == "🏷️ Categories":
-        await message.reply_text("🏷️ <b>Offer Categories</b>\\n\\nChoose a category:", parse_mode=ParseMode.HTML, reply_markup=categories_menu())
+        await message.reply_text("🏷️ <b>Offer Categories</b>\n\nChoose a category:", parse_mode=ParseMode.HTML, reply_markup=categories_menu())
     elif label == "💰 Price Filter":
-        await message.reply_text("💰 <b>Filter Offers by Price</b>\\n\\nChoose a price range:", parse_mode=ParseMode.HTML, reply_markup=price_filter_menu())
+        await message.reply_text("💰 <b>Filter Offers by Price</b>\n\nChoose a price range:", parse_mode=ParseMode.HTML, reply_markup=price_filter_menu())
     elif label in {"🔔 Notifications ON", "🔕 Notifications OFF"}:
         value = 0 if subscriber_enabled(user.id) else 1
         save_subscriber(user.id, value)
         await message.reply_text("🔔 Notifications are now <b>ON</b>." if value else "🔕 Notifications are now <b>OFF</b>.", parse_mode=ParseMode.HTML, reply_markup=bottom_user_keyboard(user.id))
     elif label == "🤖 AI Deal Hunter":
-        await message.reply_text("🤖 <b>AI Deal Hunter</b>\\n\\nZoner checks public deal sources, detects discount signals, scores deal quality and filters duplicates.\\n\\nPublishing interval: 5 minutes.", parse_mode=ParseMode.HTML, reply_markup=bottom_user_keyboard(user.id))
+        await message.reply_text("🤖 <b>AI Deal Hunter</b>\n\nZoner checks public deal sources, detects discount signals, scores deal quality and filters duplicates.\n\nPublishing interval: 5 minutes.", parse_mode=ParseMode.HTML, reply_markup=bottom_user_keyboard(user.id))
     elif label == "🆘 Help":
         await help_command(update, context)
 
