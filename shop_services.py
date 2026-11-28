@@ -27,8 +27,10 @@ async def broadcast_worker(bot, bot_id="default", batch_size=25):
     async with _db().acquire() as c:
         jobs=await c.fetch("SELECT * FROM broadcast_jobs WHERE bot_id=$1 AND status IN ('queued','sending') AND scheduled_at<=now() ORDER BY id LIMIT 5",bot_id)
     for job in jobs:
+        job_payload=job["payload"]
+        if isinstance(job_payload,str): job_payload=json.loads(job_payload)
         async with _db().acquire() as c:
-            recipients=await c.fetch("SELECT user_id FROM shop_users WHERE is_banned=FALSE AND user_id>$1 ORDER BY user_id LIMIT $2",int(job["payload"].get("cursor",0)),batch_size)
+            recipients=await c.fetch("SELECT user_id FROM shop_users WHERE is_banned=FALSE AND user_id>$1 ORDER BY user_id LIMIT $2",int(job_payload.get("cursor",0)),batch_size)
         if not recipients:
             async with _db().acquire() as c: await c.execute("UPDATE broadcast_jobs SET status='completed' WHERE id=$1",job["id"])
             continue
