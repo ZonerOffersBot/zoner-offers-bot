@@ -66,6 +66,11 @@ async def create_order(user_id, product_id, quantity, idempotency_key):
             await c.execute("UPDATE wallets SET balance_paise=balance_paise-$2,updated_at=now() WHERE user_id=$1",user_id,total)
             await c.execute("INSERT INTO wallet_ledger(user_id,amount_paise,direction,reason,reference) VALUES($1,$2,'debit','Digital product purchase',$3)",user_id,total,str(order_id))
             await c.execute("INSERT INTO daily_sales(day,orders_count,gross_paise) VALUES(current_date,1,$1) ON CONFLICT(day) DO UPDATE SET orders_count=daily_sales.orders_count+1,gross_paise=daily_sales.gross_paise+EXCLUDED.gross_paise", total)
+            # One-time referral reward, credited only after the referred user's first paid order.
+            referral = await c.fetchrow("UPDATE referrals SET reward_paise=500 WHERE referred_id=$1 AND reward_paise=0 RETURNING referrer_id", user_id)
+            if referral:
+                await c.execute("UPDATE wallets SET balance_paise=balance_paise+500,updated_at=now() WHERE user_id=$1", referral["referrer_id"])
+                await c.execute("INSERT INTO wallet_ledger(user_id,amount_paise,direction,reason,reference) VALUES($1,500,'credit','Referral reward',$2) ON CONFLICT(reference) DO NOTHING", referral["referrer_id"], "referral:"+str(user_id))
             return order_id, total, [r["payload"] for r in stock]
 
 async def wallet_balance(user_id):
@@ -97,6 +102,7 @@ async def review_refund(request_id, admin_id, approve):
                 await conn.execute("UPDATE wallets SET balance_paise=balance_paise+$2,updated_at=now() WHERE user_id=$1", row["user_id"], row["amount_paise"])
                 await conn.execute("INSERT INTO wallet_ledger(user_id,amount_paise,direction,reason,reference) VALUES($1,$2,'credit','Approved order refund',$3)", row["user_id"], row["amount_paise"], "refund:"+str(request_id))
                 await conn.execute("UPDATE orders SET status='refunded' WHERE id=$1", row["order_id"])
+                await conn.execute("UPDATE daily_sales SET refunds_paise=refunds_paise+$2 WHERE day=(SELECT created_at::date FROM orders WHERE id=$1)", row["order_id"], row["amount_paise"])
             return status
 
 async def request_replacement(user_id, order_id, reason):
