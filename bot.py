@@ -944,11 +944,13 @@ async def handle_force_join_admin_text(update, context):
 
 
 def bottom_user_keyboard(user_id=None):
-    notify = "🔔 Notifications ON" if user_id is not None and subscriber_enabled(user_id) else "🔕 Notifications OFF"
+    """Persistent coloured user keyboard (Telegram Bot API 9.4+)."""
+    notifications_enabled = user_id is not None and subscriber_enabled(user_id)
+    notify = "🔔 Notifications ON" if notifications_enabled else "🔕 Notifications OFF"
     return ReplyKeyboardMarkup([
-        [KeyboardButton("🛍️ Latest Deals"), KeyboardButton("🏷️ Categories")],
-        [KeyboardButton("💰 Price Filter"), KeyboardButton(notify)],
-        [KeyboardButton("🤖 AI Deal Hunter"), KeyboardButton("🆘 Help")],
+        [KeyboardButton("🛍️ Latest Deals", style="success"), KeyboardButton("🏷️ Categories", style="primary")],
+        [KeyboardButton("💰 Price Filter", style="primary"), KeyboardButton(notify, style="success" if notifications_enabled else "danger")],
+        [KeyboardButton("🤖 AI Deal Hunter", style="primary"), KeyboardButton("🆘 Help", style="danger")],
     ], resize_keyboard=True, is_persistent=True, input_field_placeholder="Choose an option…")
 
 
