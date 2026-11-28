@@ -7,7 +7,9 @@ _pool = None
 
 async def init_db():
     global _pool
-    dsn = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")
+    dsn = os.getenv("TEST_DATABASE_URL") if os.getenv("SHOP_TEST_MODE","0")=="1" else (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL"))
+    if os.getenv("SHOP_TEST_MODE","0")=="1" and (not dsn or dsn == os.getenv("DATABASE_URL") or dsn == os.getenv("POSTGRES_URL")):
+        raise RuntimeError("Test mode requires a separate TEST_DATABASE_URL; refusing production DB.")
     if not dsn:
         raise RuntimeError("DATABASE_URL is required (Render PostgreSQL Internal Database URL).")
     _pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=int(os.getenv("DB_POOL_MAX","5")), command_timeout=30)
@@ -26,6 +28,7 @@ async def touch_user(user):
         await c.execute("""INSERT INTO shop_users(user_id,username,full_name) VALUES($1,$2,$3)
         ON CONFLICT(user_id) DO UPDATE SET username=EXCLUDED.username,full_name=EXCLUDED.full_name,last_seen_at=now()""",
         user.id, user.username, user.full_name or "")
+        await c.execute("INSERT INTO wallets(user_id) VALUES($1) ON CONFLICT DO NOTHING", user.id)
 
 async def list_products(category_id=None, query=None, limit=20, offset=0):
     async with pool().acquire() as c:
@@ -44,13 +47,17 @@ async def get_product(product_id):
 async def create_order(user_id, product_id, quantity, idempotency_key):
     async with pool().acquire() as c:
         async with c.transaction():
+            existing = await c.fetchrow("SELECT id,total_paise FROM orders WHERE idempotency_key=$1",idempotency_key)
+            if existing: raise ValueError("Duplicate purchase request.")
             product = await c.fetchrow("SELECT * FROM products WHERE id=$1 AND is_active FOR UPDATE",product_id)
             if not product: raise ValueError("Product is unavailable.")
             if quantity < 1 or quantity > product["max_per_order"]: raise ValueError("Invalid quantity.")
             stock = await c.fetch("SELECT id,payload FROM stock_items WHERE product_id=$1 AND status='available' AND (expires_at IS NULL OR expires_at>now()) ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED",product_id,quantity)
             if len(stock) < quantity: raise ValueError("Insufficient stock.")
             wallet = await c.fetchrow("SELECT balance_paise,frozen FROM wallets WHERE user_id=$1 FOR UPDATE",user_id)
-            total = int(product["price_paise"]) * quantity
+            base_total = int(product["price_paise"]) * quantity
+            discount = await c.fetchval("SELECT discount_percent FROM bulk_discounts WHERE product_id=$1 AND min_quantity<=$2 AND is_active ORDER BY min_quantity DESC LIMIT 1", product_id, quantity) or 0
+            total = max(0, base_total - int(base_total * float(discount) / 100))
             if not wallet or wallet["frozen"] or wallet["balance_paise"] < total: raise ValueError("Insufficient or frozen wallet.")
             order_id = uuid.uuid4()
             await c.execute("INSERT INTO orders(id,user_id,total_paise,status,idempotency_key) VALUES($1,$2,$3,'paid',$4)",order_id,user_id,total,idempotency_key)
@@ -58,6 +65,7 @@ async def create_order(user_id, product_id, quantity, idempotency_key):
             await c.execute("UPDATE stock_items SET status='delivered' WHERE id=ANY($1::bigint[])",[r["id"] for r in stock])
             await c.execute("UPDATE wallets SET balance_paise=balance_paise-$2,updated_at=now() WHERE user_id=$1",user_id,total)
             await c.execute("INSERT INTO wallet_ledger(user_id,amount_paise,direction,reason,reference) VALUES($1,$2,'debit','Digital product purchase',$3)",user_id,total,str(order_id))
+            await c.execute("INSERT INTO daily_sales(day,orders_count,gross_paise) VALUES(current_date,1,$1) ON CONFLICT(day) DO UPDATE SET orders_count=daily_sales.orders_count+1,gross_paise=daily_sales.gross_paise+EXCLUDED.gross_paise", total)
             return order_id, total, [r["payload"] for r in stock]
 
 async def wallet_balance(user_id):
