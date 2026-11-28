@@ -47,7 +47,7 @@ async def create_order(user_id, product_id, quantity, idempotency_key):
             product = await c.fetchrow("SELECT * FROM products WHERE id=$1 AND is_active FOR UPDATE",product_id)
             if not product: raise ValueError("Product is unavailable.")
             if quantity < 1 or quantity > product["max_per_order"]: raise ValueError("Invalid quantity.")
-            stock = await c.fetch("SELECT id,payload FROM stock_items WHERE product_id=$1 AND status='available' AND (expires_at IS NULL OR expires_at>now()) ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $2",product_id,quantity)
+            stock = await c.fetch("SELECT id,payload FROM stock_items WHERE product_id=$1 AND status='available' AND (expires_at IS NULL OR expires_at>now()) ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED",product_id,quantity)
             if len(stock) < quantity: raise ValueError("Insufficient stock.")
             wallet = await c.fetchrow("SELECT balance_paise,frozen FROM wallets WHERE user_id=$1 FOR UPDATE",user_id)
             total = int(product["price_paise"]) * quantity
@@ -67,3 +67,54 @@ async def wallet_balance(user_id):
 
 def hash_payload(payload):
     return hashlib.sha256(payload.strip().encode()).hexdigest()
+
+
+# Ordered trust-building features: refund/replacement, bulk discounts, referrals, reports.
+async def request_refund(user_id, order_id, reason):
+    import uuid
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            order = await conn.fetchrow("SELECT total_paise FROM orders WHERE id=$1 AND user_id=$2 AND status='paid' FOR UPDATE", uuid.UUID(str(order_id)), user_id)
+            if not order: raise ValueError("Paid order not found or not eligible.")
+            return await conn.fetchrow("INSERT INTO refund_requests(order_id,user_id,reason,amount_paise) VALUES($1,$2,$3,$4) RETURNING id", uuid.UUID(str(order_id)), user_id, reason[:1000], order["total_paise"])
+
+async def review_refund(request_id, admin_id, approve):
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow("SELECT * FROM refund_requests WHERE id=$1 AND status='pending' FOR UPDATE", request_id)
+            if not row: raise ValueError("Refund request is no longer pending.")
+            status = "approved" if approve else "rejected"
+            await conn.execute("UPDATE refund_requests SET status=$2,reviewed_by=$3,reviewed_at=now() WHERE id=$1", request_id, status, admin_id)
+            if approve:
+                await conn.execute("UPDATE wallets SET balance_paise=balance_paise+$2,updated_at=now() WHERE user_id=$1", row["user_id"], row["amount_paise"])
+                await conn.execute("INSERT INTO wallet_ledger(user_id,amount_paise,direction,reason,reference) VALUES($1,$2,'credit','Approved order refund',$3)", row["user_id"], row["amount_paise"], "refund:"+str(request_id))
+                await conn.execute("UPDATE orders SET status='refunded' WHERE id=$1", row["order_id"])
+            return status
+
+async def request_replacement(user_id, order_id, reason):
+    import uuid
+    async with pool().acquire() as conn:
+        return await conn.fetchrow("INSERT INTO replacement_requests(order_id,user_id,reason) SELECT id,user_id,$3 FROM orders WHERE id=$1 AND user_id=$2 AND status='paid' RETURNING id", uuid.UUID(str(order_id)), user_id, reason[:1000])
+
+async def create_referral(referrer_id, referred_id):
+    if referrer_id == referred_id: return False
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            exists = await conn.fetchval("SELECT 1 FROM referral_rewards WHERE referred_id=$1", referred_id)
+            if exists: return False
+            await conn.execute("INSERT INTO referral_rewards(referrer_id,referred_id,reward_paise) VALUES($1,$2,0)", referrer_id, referred_id)
+            return True
+
+async def sales_report(days=30):
+    async with pool().acquire() as conn:
+        return await conn.fetch("SELECT day,orders_count,gross_paise,refunds_paise FROM daily_sales WHERE day>=current_date-$1::int ORDER BY day DESC", days)
+
+async def set_bulk_discount(product_id, min_quantity, discount_percent):
+    if min_quantity < 2 or not 0 < discount_percent <= 90: raise ValueError("Invalid bulk discount.")
+    async with pool().acquire() as conn:
+        await conn.execute("INSERT INTO bulk_discounts(product_id,min_quantity,discount_percent) VALUES($1,$2,$3) ON CONFLICT(product_id,min_quantity) DO UPDATE SET discount_percent=EXCLUDED.discount_percent,is_active=TRUE", product_id, min_quantity, discount_percent)
+
+async def enqueue_broadcast(admin_id, message, bot_id="default", payload=None):
+    import json
+    async with pool().acquire() as conn:
+        return await conn.fetchval("INSERT INTO broadcast_jobs(created_by,message,bot_id,payload) VALUES($1,$2,$3,$4::jsonb) RETURNING id", admin_id, message, bot_id, json.dumps(payload or {}))
