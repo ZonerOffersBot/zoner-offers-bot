@@ -40,6 +40,33 @@ class ZonerDatabaseSmokeTest(unittest.TestCase):
         }
         self.assertTrue(expected.issubset(names), expected - names)
 
+
+    def test_saved_deals_and_published_search(self):
+        import time
+        con = sqlite3.connect(DB_PATH)
+        try:
+            cur = con.execute(
+                """INSERT INTO offers(title,price,old_price,category,url,source,discount,score,fingerprint)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                ("CI Saved Deal Wireless Earbuds", "499", "999", "electronics",
+                 "https://example.com/ci-saved-deal", "CI Store", 50, 80,
+                 "ci-saved-" + str(time.time_ns())),
+            )
+            offer_id = cur.lastrowid
+            con.execute("INSERT INTO publish_history(offer_id) VALUES(?)", (offer_id,))
+            con.commit()
+        finally:
+            con.close()
+
+        self.assertTrue(bot.toggle_saved_offer(987654321, offer_id))
+        self.assertTrue(bot.is_offer_saved(987654321, offer_id))
+        saved = bot.get_saved_offers(987654321)
+        self.assertTrue(any(row["id"] == offer_id for row in saved))
+        found = bot.search_published_offers("Wireless Earbuds")
+        self.assertTrue(any(row["id"] == offer_id for row in found))
+        self.assertFalse(bot.toggle_saved_offer(987654321, offer_id))
+        self.assertFalse(bot.is_offer_saved(987654321, offer_id))
+
     def test_additive_shop_schema_uses_same_database(self):
         con = sqlite3.connect(DB_PATH)
         try:
