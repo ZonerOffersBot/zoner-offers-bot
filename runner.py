@@ -123,6 +123,8 @@ def build_app():
     app.add_handler(CommandHandler("testchannels", bot.test_channels))
     app.add_handler(conversation)
     app.add_handler(CallbackQueryHandler(bot.button_handler))
+    # Lower-priority group keeps admin conversations and force-join text handlers intact.
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, bot.bottom_menu_handler), group=2)
     return app
 
 
