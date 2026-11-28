@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from bs4 import BeautifulSoup
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 from telegram.constants import ParseMode
 from telegram.ext import (
     Application, CommandHandler, CallbackQueryHandler,
@@ -916,7 +916,7 @@ async def start(update, context):
             "🔥 <b>Welcome back to Zoner Offers AI!</b>\n\n"
             "👇 Choose an option:",
             parse_mode=ParseMode.HTML,
-            reply_markup=main_menu(user_id),
+            reply_markup=bottom_user_keyboard(user_id),
         )
         return
 
@@ -941,6 +941,46 @@ async def handle_force_join_admin_text(update, context):
         f"✅ <b>Force-join channel added:</b> {html.escape(ref)}",
         parse_mode=ParseMode.HTML, reply_markup=admin_menu()
     )
+
+
+def bottom_user_keyboard(user_id=None):
+    notify = "🔔 Notifications ON" if user_id is not None and subscriber_enabled(user_id) else "🔕 Notifications OFF"
+    return ReplyKeyboardMarkup([
+        [KeyboardButton("🛍️ Latest Deals"), KeyboardButton("🏷️ Categories")],
+        [KeyboardButton("💰 Price Filter"), KeyboardButton(notify)],
+        [KeyboardButton("🤖 AI Deal Hunter"), KeyboardButton("🆘 Help")],
+    ], resize_keyboard=True, is_persistent=True, input_field_placeholder="Choose an option…")
+
+
+async def bottom_menu_handler(update, context):
+    message, user = update.effective_message, update.effective_user
+    if not message or not user or not message.text:
+        return
+    label = message.text.strip()
+    if label not in {"🛍️ Latest Deals", "🏷️ Categories", "💰 Price Filter", "🔔 Notifications ON", "🔕 Notifications OFF", "🤖 AI Deal Hunter", "🆘 Help"}:
+        return
+    if not is_user_verified(user.id) and not is_admin(update):
+        await message.reply_text(join_gate_text(), parse_mode=ParseMode.HTML, reply_markup=join_gate_markup())
+        return
+    if label == "🛍️ Latest Deals":
+        rows = get_offers_for_view()
+        if rows:
+            await message.reply_text("🛍️ <b>Latest Deals</b>\\n\\n👇 Select a deal:", parse_mode=ParseMode.HTML, reply_markup=offer_buttons(rows, "back"))
+        else:
+            await message.reply_text("🛍️ <b>Latest Deals</b>\\n\\n😕 No matching offers yet.", parse_mode=ParseMode.HTML, reply_markup=bottom_user_keyboard(user.id))
+    elif label == "🏷️ Categories":
+        await message.reply_text("🏷️ <b>Offer Categories</b>\\n\\nChoose a category:", parse_mode=ParseMode.HTML, reply_markup=categories_menu())
+    elif label == "💰 Price Filter":
+        await message.reply_text("💰 <b>Filter Offers by Price</b>\\n\\nChoose a price range:", parse_mode=ParseMode.HTML, reply_markup=price_filter_menu())
+    elif label in {"🔔 Notifications ON", "🔕 Notifications OFF"}:
+        value = 0 if subscriber_enabled(user.id) else 1
+        save_subscriber(user.id, value)
+        await message.reply_text("🔔 Notifications are now <b>ON</b>." if value else "🔕 Notifications are now <b>OFF</b>.", parse_mode=ParseMode.HTML, reply_markup=bottom_user_keyboard(user.id))
+    elif label == "🤖 AI Deal Hunter":
+        await message.reply_text("🤖 <b>AI Deal Hunter</b>\\n\\nZoner checks public deal sources, detects discount signals, scores deal quality and filters duplicates.\\n\\nPublishing interval: 5 minutes.", parse_mode=ParseMode.HTML, reply_markup=bottom_user_keyboard(user.id))
+    elif label == "🆘 Help":
+        await help_command(update, context)
+
 
 async def help_command(update, context):
     await update.message.reply_text(
@@ -1016,6 +1056,7 @@ async def _button_handler_impl(update, context):
             parse_mode=ParseMode.HTML,
             reply_markup=main_menu(user_id),
         )
+        await query.message.reply_text("👇 Use the menu below anytime:", reply_markup=bottom_user_keyboard(user_id))
         return
 
     # Once verified, this Telegram account is allowed through without another join gate.
