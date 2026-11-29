@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     branch: digital-shop-migration
-    buildCommand: pip install -r requirements.txt && python -m compileall -q digital_shop_main.py shop_db.py shop_services.py
+    buildCommand: pip install -r requirements.txt && python -m compileall -q digital_shop_main.py checker_contact.py shop_db.py shop_services.py
     startCommand: python main.py
     healthCheckPath: /health
     envVars:
