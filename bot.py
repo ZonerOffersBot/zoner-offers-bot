@@ -1165,9 +1165,9 @@ async def _button_handler_impl(update, context):
 
     if data == "my_number_check":
         await query.message.reply_text(
-            "🛡️ <b>MY NUMBER VERIFICATION</b>\\n\\n"
-            "Share your own Telegram contact to verify that you control this number.\\n"
-            "Only your number is accepted; other people's contacts are rejected.\\n\\n"
+            "🛡️ <b>MY NUMBER VERIFICATION</b>\n\n"
+            "Share your own Telegram contact to verify that you control this number.\n"
+            "Only your number is accepted; other people's contacts are rejected.\n\n"
             "This verifies contact ownership only. It does not check whether a number has an account on shopping, messaging, or other third-party platforms.",
             parse_mode=ParseMode.HTML,
             reply_markup=request_own_contact_keyboard(),
@@ -1335,9 +1335,9 @@ async def _button_handler_impl(update, context):
         rows = get_manual_published_offers(limit=30)
         if not rows:
             await query.edit_message_text(
-                "🟣 <b>𝗭𝗢𝗡𝗘𝗥 𝗥𝗘-𝗣𝗨𝗕𝗟𝗜𝗦𝗛 𝗩𝗔𝗨𝗟𝗧</b>\\n"
-                "━━━━━━━━━━━━━━━━━━━━\\n\\n"
-                "📭 <b>No manually published offers saved yet.</b>\\n\\n"
+                "🟣 <b>𝗭𝗢𝗡𝗘𝗥 𝗥𝗘-𝗣𝗨𝗕𝗟𝗜𝗦𝗛 𝗩𝗔𝗨𝗟𝗧</b>\n"
+                "━━━━━━━━━━━━━━━━━━━━\n\n"
+                "📭 <b>No manually published offers saved yet.</b>\n\n"
                 "Manual <b>📢 Publish ×N</b> complete hote hi offer yahan automatically save ho jayega.",
                 parse_mode=ParseMode.HTML,
                 reply_markup=InlineKeyboardMarkup([
@@ -1353,11 +1353,11 @@ async def _button_handler_impl(update, context):
                 callback_data=f"republish_menu_{r['id']}")])
         buttons.append([InlineKeyboardButton("⬅️ Admin Panel", callback_data="admin_panel")])
         await query.edit_message_text(
-            "🟣 <b>𝗭𝗢𝗡𝗘𝗥 𝗥𝗘-𝗣𝗨𝗕𝗟𝗜𝗦𝗛 𝗩𝗔𝗨𝗟𝗧</b>\\n"
-            "━━━━━━━━━━━━━━━━━━━━\\n"
-            "🗂️ <b>Manual Published Offers</b>\\n\\n"
-            "Sirf wahi offers yahan dikhte hain jo admin ne manually publish kiye hain.\\n"
-            "Auto-published deals is list me add nahi honge.\\n\\n"
+            "🟣 <b>𝗭𝗢𝗡𝗘𝗥 𝗥𝗘-𝗣𝗨𝗕𝗟𝗜𝗦𝗛 𝗩𝗔𝗨𝗟𝗧</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            "🗂️ <b>Manual Published Offers</b>\n\n"
+            "Sirf wahi offers yahan dikhte hain jo admin ne manually publish kiye hain.\n"
+            "Auto-published deals is list me add nahi honge.\n\n"
             "👇 Offer choose karo:",
             parse_mode=ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup(buttons))
@@ -1377,10 +1377,10 @@ async def _button_handler_impl(update, context):
             return
         saved_count = get_manual_publish_count(offer_id)
         await query.edit_message_text(
-            "🟣 <b>𝗥𝗘-𝗣𝗨𝗕𝗟𝗜𝗦𝗛 𝗢𝗙𝗙𝗘𝗥</b>\\n"
-            "━━━━━━━━━━━━━━━━━━━━\\n"
-            f"📦 <b>{html.escape(str(row['title']))}</b>\\n\\n"
-            f"💾 Manual publish history: <b>×{saved_count}</b>\\n"
+            "🟣 <b>𝗥𝗘-𝗣𝗨𝗕𝗟𝗜𝗦𝗛 𝗢𝗙𝗙𝗘𝗥</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            f"📦 <b>{html.escape(str(row['title']))}</b>\n\n"
+            f"💾 Manual publish history: <b>×{saved_count}</b>\n"
             "🎯 <b>Kitni baar dobara publish karna hai?</b>",
             parse_mode=ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([
@@ -1410,8 +1410,8 @@ async def _button_handler_impl(update, context):
             await query.edit_message_text("❌ Offer no longer exists.", reply_markup=admin_menu())
             return
         await query.edit_message_text(
-            f"🚀 <b>Re-publishing started</b>\\n\\n📦 {html.escape(str(row['title']))}\\n"
-            f"🔁 Requested: <b>{count}</b>\\n⏳ Please wait...",
+            f"🚀 <b>Re-publishing started</b>\n\n📦 {html.escape(str(row['title']))}\n"
+            f"🔁 Requested: <b>{count}</b>\n⏳ Please wait...",
             parse_mode=ParseMode.HTML)
         success = 0
         for i in range(count):
@@ -1424,12 +1424,12 @@ async def _button_handler_impl(update, context):
                 await asyncio.sleep(2)
         saved = record_manual_publish(offer_id, success) if success else False
         await query.message.reply_text(
-            "🟣 <b>𝗥𝗘-𝗣𝗨𝗕𝗟𝗜𝗦𝗛 𝗖𝗢𝗠𝗣𝗟𝗘𝗧𝗘</b>\\n"
-            "━━━━━━━━━━━━━━━━━━━━\\n"
-            f"📦 <b>{html.escape(str(row['title']))}</b>\\n"
-            f"🔁 Requested: <b>{count}</b>\\n"
-            f"✅ Successful: <b>{success}</b>\\n"
-            f"❌ Failed: <b>{count-success}</b>\\n"
+            "🟣 <b>𝗥𝗘-𝗣𝗨𝗕𝗟𝗜𝗦𝗛 𝗖𝗢𝗠𝗣𝗟𝗘𝗧𝗘</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            f"📦 <b>{html.escape(str(row['title']))}</b>\n"
+            f"🔁 Requested: <b>{count}</b>\n"
+            f"✅ Successful: <b>{success}</b>\n"
+            f"❌ Failed: <b>{count-success}</b>\n"
             f"💾 Vault saved: <b>{'YES' if saved else 'NO'}</b>",
             parse_mode=ParseMode.HTML, reply_markup=admin_menu())
         return
@@ -1556,13 +1556,13 @@ async def _button_handler_impl(update, context):
                     member = await context.bot.get_chat_member(chat.id, context.bot.id)
                     status = getattr(member, "status", "unknown")
                     rights = getattr(member, "can_post_messages", None)
-                    lines.append(f"\\n<b>{html.escape(channel)}</b>\\nChat: <code>{chat.id}</code>\\nBot: <code>{html.escape(str(status))}</code>\\nCan post: <code>{html.escape(str(rights))}</code>")
-                    msg = await context.bot.send_message(chat.id, "🧪 <b>Zoner Offers AI test</b>\\n\\nPosting works. ✅", parse_mode=ParseMode.HTML)
+                    lines.append(f"\n<b>{html.escape(channel)}</b>\nChat: <code>{chat.id}</code>\nBot: <code>{html.escape(str(status))}</code>\nCan post: <code>{html.escape(str(rights))}</code>")
+                    msg = await context.bot.send_message(chat.id, "🧪 <b>Zoner Offers AI test</b>\n\nPosting works. ✅", parse_mode=ParseMode.HTML)
                     lines.append(f"✅ Sent message <code>{msg.message_id}</code>")
                 except Exception as exc:
                     log.exception("Channel diagnostic failed for %s", channel)
                     lines.append(f"❌ <code>{html.escape(type(exc).__name__)}: {html.escape(str(exc))}</code>")
-            await query.message.reply_text("\\n".join(lines), parse_mode=ParseMode.HTML, reply_markup=admin_menu())
+            await query.message.reply_text("\n".join(lines), parse_mode=ParseMode.HTML, reply_markup=admin_menu())
             return
 
         if data == "admin_add":
@@ -1701,7 +1701,7 @@ async def got_url(update, context):
     d = context.user_data
     d["url"] = url
     await update.message.reply_text(
-        "6/6 Kitni baar publish karna hai? Number bhejo (1–100).\\n"
+        "6/6 Kitni baar publish karna hai? Number bhejo (1–100).\n"
         "Example: <b>100</b>",
         parse_mode=ParseMode.HTML,
     )
@@ -1743,11 +1743,11 @@ async def got_count(update, context):
 
     context.user_data.clear()
     await update.message.reply_text(
-        "🟣 <b>𝗠𝗔𝗡𝗨𝗔𝗟 𝗢𝗙𝗙𝗘𝗥 𝗥𝗘𝗔𝗗𝗬</b>\\n"
-        "━━━━━━━━━━━━━━━━━━━━\\n"
-        "✅ Offer saved.\\n\\n"
-        f"🔁 Publish count: <b>{count}</b>\\n\\n"
-        "👇 <b>📢 Publish ×N</b> dabakar publishing start karo.\\n"
+        "🟣 <b>𝗠𝗔𝗡𝗨𝗔𝗟 𝗢𝗙𝗙𝗘𝗥 𝗥𝗘𝗔𝗗𝗬</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "✅ Offer saved.\n\n"
+        f"🔁 Publish count: <b>{count}</b>\n\n"
+        "👇 <b>📢 Publish ×N</b> dabakar publishing start karo.\n"
         "💾 Successful manual publish ke baad ye offer <b>Re-publish Vault</b> me save rahega.",
         parse_mode=ParseMode.HTML,
         reply_markup=InlineKeyboardMarkup([
@@ -2617,8 +2617,8 @@ async def set_interval_command(update, context):
     if not is_admin(update):
         return
     await update.message.reply_text(
-        "⏰ <b>Auto Publishing Interval</b>\\n\\n"
-        "🔒 Strictly locked: <b>300 seconds (5 minutes)</b>.\\n"
+        "⏰ <b>Auto Publishing Interval</b>\n\n"
+        "🔒 Strictly locked: <b>300 seconds (5 minutes)</b>.\n"
         "This cannot be changed until the administrator explicitly requests an interval change.",
         parse_mode=ParseMode.HTML,
     )
@@ -2660,8 +2660,8 @@ async def checker_contact_handler(update, context):
         )
         return
     await message.reply_text(
-        "✅ <b>CONTACT OWNERSHIP VERIFIED</b>\\n\\n"
-        f"📱 Number: <code>{html.escape(masked)}</code>\\n\\n"
+        "✅ <b>CONTACT OWNERSHIP VERIFIED</b>\n\n"
+        f"📱 Number: <code>{html.escape(masked)}</code>\n\n"
         "Your full phone number was not saved. This confirms only that Telegram "
         "shared your own contact; no third-party account lookup was performed.",
         parse_mode=ParseMode.HTML,
