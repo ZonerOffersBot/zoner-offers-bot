@@ -23,6 +23,7 @@ from telegram.ext import (
     Application, CommandHandler, CallbackQueryHandler,
     ConversationHandler, MessageHandler, ContextTypes, filters
 )
+from checker_contact import request_own_contact_keyboard, verify_own_contact
 
 TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = os.getenv("ADMIN_ID", "").strip()
@@ -885,6 +886,7 @@ def main_menu(user_id=None):
         ("💰 Price Filter", "price_filter"),
         (notify, "notifications"),
         ("🤖 AI Deal Hunter", "ai_info"),
+        ("🛡️ Verify My Number", "my_number_check"),
         ("🆘 Help", "help"),
     ]
     rows = []
@@ -1160,6 +1162,17 @@ async def _button_handler_impl(update, context):
     except Exception:
         log.debug("Callback acknowledgement failed for %s", getattr(query, "data", None))
     data = query.data
+
+    if data == "my_number_check":
+        await query.message.reply_text(
+            "🛡️ <b>MY NUMBER VERIFICATION</b>\\n\\n"
+            "Share your own Telegram contact to verify that you control this number.\\n"
+            "Only your number is accepted; other people's contacts are rejected.\\n\\n"
+            "This verifies contact ownership only. It does not check whether a number has an account on shopping, messaging, or other third-party platforms.",
+            parse_mode=ParseMode.HTML,
+            reply_markup=request_own_contact_keyboard(),
+        )
+        return
 
     if data == "check_join":
         user_id = query.from_user.id
@@ -2636,6 +2649,26 @@ async def set_interval_command(update, context):
         parse_mode=ParseMode.HTML,
     )
 
+async def checker_contact_handler(update, context):
+    """Verify only the sender's own Telegram-shared contact; never store the number."""
+    message = update.effective_message
+    masked, error = verify_own_contact(message)
+    if error:
+        await message.reply_text(
+            "⚠️ " + html.escape(error),
+            reply_markup=main_menu(update.effective_user.id),
+        )
+        return
+    await message.reply_text(
+        "✅ <b>CONTACT OWNERSHIP VERIFIED</b>\\n\\n"
+        f"📱 Number: <code>{html.escape(masked)}</code>\\n\\n"
+        "Your full phone number was not saved. This confirms only that Telegram "
+        "shared your own contact; no third-party account lookup was performed.",
+        parse_mode=ParseMode.HTML,
+        reply_markup=main_menu(update.effective_user.id),
+    )
+
+
 async def admin_help(update, context):
     if not is_admin(update): return
     await update.message.reply_text("🔐 <b>Zoner AI Admin</b>\n\n🤖 Auto-scanning is enabled. Use the panel to scan manually or manage offers.",
@@ -2714,6 +2747,7 @@ def run_bot():
     app.add_handler(CommandHandler("admin", admin_help))
     app.add_handler(CommandHandler("testchannels", test_channels))
     app.add_handler(conversation)
+    app.add_handler(MessageHandler(filters.CONTACT, checker_contact_handler))
     app.add_handler(CallbackQueryHandler(button_handler))
     log.info("🔥 Zoner Offers AI is running.")
     app.run_polling()
