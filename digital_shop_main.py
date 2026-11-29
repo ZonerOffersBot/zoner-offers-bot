@@ -47,9 +47,9 @@ async def callback(u,c):
         if d=="home": return await q.edit_message_text("🏪 Main Menu",reply_markup=home())
         if d=="number_check":
             await q.message.reply_text(
-                "🛡️ <b>MY NUMBER VERIFICATION</b>\\n\\n"
-                "Share your own Telegram contact to verify that you control this number.\\n"
-                "Only your own contact is accepted. Other people's contacts are rejected.\\n\\n"
+                "🛡️ <b>MY NUMBER VERIFICATION</b>\n\n"
+                "Share your own Telegram contact to verify that you control this number.\n"
+                "Only your own contact is accepted. Other people's contacts are rejected.\n\n"
                 "This verifies contact ownership only; it does not check third-party platform registrations.",
                 parse_mode=ParseMode.HTML,
                 reply_markup=request_own_contact_keyboard())
@@ -111,7 +111,7 @@ async def checker_contact_message(u,c):
     if error:
         return await u.effective_message.reply_text("⚠️ "+escape(error),reply_markup=home())
     return await u.effective_message.reply_text(
-        f"✅ <b>CONTACT OWNERSHIP VERIFIED</b>\\n\\n📱 Number: <code>{escape(masked)}</code>\\n\\n"
+        f"✅ <b>CONTACT OWNERSHIP VERIFIED</b>\n\n📱 Number: <code>{escape(masked)}</code>\n\n"
         "Your full phone number was not stored. No third-party account lookup was performed.",
         parse_mode=ParseMode.HTML,reply_markup=bottom())
 
