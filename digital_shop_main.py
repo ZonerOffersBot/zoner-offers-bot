@@ -4,6 +4,7 @@ from html import escape
 from telegram import Update, InlineKeyboardButton as B, InlineKeyboardMarkup as IM, ReplyKeyboardMarkup, KeyboardButton
 from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
+from checker_contact import request_own_contact_keyboard, verify_own_contact
 import shop_db
 import shop_services
 
@@ -12,9 +13,9 @@ log=logging.getLogger("digital-shop")
 ADMINS={int(x) for x in os.getenv("ADMIN_IDS",os.getenv("ADMIN_ID","")).split(",") if x.strip().isdigit()}
 def is_admin(uid): return uid in ADMINS
 def bottom():
-    return ReplyKeyboardMarkup([[KeyboardButton("🛍️ Shop"),KeyboardButton("👛 Wallet")],[KeyboardButton("📦 My Orders"),KeyboardButton("🎁 Refer & Earn")],[KeyboardButton("🎫 Support"),KeyboardButton("👤 Profile")]],resize_keyboard=True)
+    return ReplyKeyboardMarkup([[KeyboardButton("🛍️ Shop"),KeyboardButton("👛 Wallet")],[KeyboardButton("📦 My Orders"),KeyboardButton("🎁 Refer & Earn")],[KeyboardButton("🎫 Support"),KeyboardButton("👤 Profile")],[KeyboardButton("🛡️ Verify My Number")]],resize_keyboard=True)
 def home():
-    return IM([[B("🛍️ Browse Products",callback_data="catalog:0")],[B("🔎 Search",callback_data="search"),B("👛 Wallet",callback_data="wallet")],[B("📦 My Orders",callback_data="orders"),B("🎫 Support",callback_data="support")],[B("🎁 Referral",callback_data="referral"),B("ℹ️ Help",callback_data="help")]])
+    return IM([[B("🛍️ Browse Products",callback_data="catalog:0")],[B("🔎 Search",callback_data="search"),B("👛 Wallet",callback_data="wallet")],[B("📦 My Orders",callback_data="orders"),B("🎫 Support",callback_data="support")],[B("🎁 Referral",callback_data="referral"),B("ℹ️ Help",callback_data="help")],[B("🛡️ Verify My Number",callback_data="number_check")]])
 def admin_keys():
     return IM([[B("➕ Add product",callback_data="adm:addproduct"),B("📦 Add stock",callback_data="adm:addstock")],[B("💳 Deposits",callback_data="adm:deposits"),B("↩️ Refunds",callback_data="adm:refunds")],[B("📊 Sales report",callback_data="adm:sales"),B("📣 Broadcast",callback_data="adm:broadcast")],[B("🏠 User menu",callback_data="home")]])
 async def start(u,c):
@@ -44,6 +45,15 @@ async def callback(u,c):
     q=u.callback_query; await q.answer(); d=q.data; uid=q.from_user.id
     try:
         if d=="home": return await q.edit_message_text("🏪 Main Menu",reply_markup=home())
+        if d=="number_check":
+            await q.message.reply_text(
+                "🛡️ <b>MY NUMBER VERIFICATION</b>\n\n"
+                "Share your own Telegram contact to verify that you control this number.\n"
+                "Only your own contact is accepted. Other people's contacts are rejected.\n\n"
+                "This verifies contact ownership only; it does not check third-party platform registrations.",
+                parse_mode=ParseMode.HTML,
+                reply_markup=request_own_contact_keyboard())
+            return
         if d.startswith("catalog:"): return await catalog(q,int(d.split(":")[1]))
         if d.startswith("product:"):
             p=await shop_db.get_product(int(d.split(":")[1]))
@@ -95,6 +105,16 @@ async def callback(u,c):
     except Exception:
         log.exception("Callback failed: %s",d)
         return await q.edit_message_text("Something went wrong. Please try again or contact support.",reply_markup=home())
+async def checker_contact_message(u,c):
+    """Verify the sender's own Telegram contact and discard the full number."""
+    masked,error=verify_own_contact(u.effective_message)
+    if error:
+        return await u.effective_message.reply_text("⚠️ "+escape(error),reply_markup=home())
+    return await u.effective_message.reply_text(
+        f"✅ <b>CONTACT OWNERSHIP VERIFIED</b>\n\n📱 Number: <code>{escape(masked)}</code>\n\n"
+        "Your full phone number was not stored. No third-party account lookup was performed.",
+        parse_mode=ParseMode.HTML,reply_markup=bottom())
+
 async def text_message(u,c):
     msg=u.effective_message; user=u.effective_user; txt=(msg.text or "").strip()
     if txt in ("🛍️ Shop","Shop"): return await msg.reply_text("🏪 Main Menu",reply_markup=home())
@@ -105,6 +125,8 @@ async def text_message(u,c):
     if txt in ("🎁 Refer & Earn","Referral"):
         me=await c.bot.get_me(); return await msg.reply_text(f"Your referral link: https://t.me/{me.username}?start=ref_{user.id}")
     if txt in ("🎫 Support","Support"): c.user_data["await_support"]=True; return await msg.reply_text("Send your support message.")
+    if txt in ("🛡️ Verify My Number","Verify My Number"):
+        return await msg.reply_text("Share your own Telegram contact. Only your own contact can be verified.",reply_markup=request_own_contact_keyboard())
     if txt in ("👤 Profile","Profile"): 
         b,_=await shop_db.wallet_balance(user.id); return await msg.reply_text(f"👤 {user.full_name}\nTelegram ID: {user.id}\nWallet: ₹{b/100:.2f}")
     action=c.user_data.pop("admin_action",None)
@@ -187,7 +209,7 @@ async def main():
     app.add_handler(CommandHandler("deposit",deposit)); app.add_handler(CommandHandler("approve_deposit",approve_deposit)); app.add_handler(CommandHandler("reject_deposit",reject_deposit))
     app.add_handler(CommandHandler("approve_refund",refund_yes)); app.add_handler(CommandHandler("reject_refund",refund_no))
     app.add_handler(CommandHandler("credit",credit)); app.add_handler(CommandHandler("discount",discount)); app.add_handler(CommandHandler("sales",sales))
-    app.add_handler(CallbackQueryHandler(callback)); app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,text_message))
+    app.add_handler(CallbackQueryHandler(callback)); app.add_handler(MessageHandler(filters.CONTACT,checker_contact_message)); app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,text_message))
     await app.initialize(); await app.start()
     webhook=os.getenv("WEBHOOK_URL","").rstrip("/")
     if webhook:
