@@ -16,6 +16,10 @@
             </intent-filter>
         </activity>
         <service
+            android:name=".ShortsExportService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
             android:name=".SplitService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
