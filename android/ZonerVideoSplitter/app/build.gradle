@@ -11,8 +11,20 @@ android {
         applicationId 'com.zoner.videosplitter'
         minSdk 26
         targetSdk 35
-        versionCode 2
-        versionName '0.2.0'
+        versionCode 3
+        versionName '0.3.0'
+    }
+
+    // This creates an installable Release-variant APK for device testing.
+    // It uses Android's standard debug signing key, not a permanent production
+    // signing identity. A private release keystore is required before publishing
+    // updates to Play Store or distributing a stable public release.
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+            shrinkResources false
+        }
     }
 
     compileOptions {
