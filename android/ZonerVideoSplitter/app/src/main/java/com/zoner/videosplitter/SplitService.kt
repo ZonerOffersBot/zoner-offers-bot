@@ -18,6 +18,7 @@ class SplitService : Service() {
         const val EXTRA_VIDEO = "video"
         const val EXTRA_FOLDER = "folder"
         const val EXTRA_SECONDS = "seconds"
+        const val EXTRA_PREFIX = "file_prefix"
         private const val CHANNEL = "split_progress"
         private const val NOTIFICATION = 41
     }
@@ -42,6 +43,7 @@ class SplitService : Service() {
         val videoValue = intent.getStringExtra(EXTRA_VIDEO)
         val folderValue = intent.getStringExtra(EXTRA_FOLDER)
         val seconds = intent.getLongExtra(EXTRA_SECONDS, 60L)
+        val prefix = intent.getStringExtra(EXTRA_PREFIX)?.trim()?.take(32)?.ifBlank { "Part" } ?: "Part"
 
         if (videoValue.isNullOrBlank() || folderValue.isNullOrBlank() || seconds <= 0L) {
             update("Error: video, folder, or split duration is invalid")
@@ -52,7 +54,7 @@ class SplitService : Service() {
 
         Thread {
             try {
-                split(Uri.parse(videoValue), Uri.parse(folderValue), seconds)
+                split(Uri.parse(videoValue), Uri.parse(folderValue), seconds, prefix)
             } catch (e: Exception) {
                 Log.e("ZonerSplitter", "Split failed", e)
                 update("Error: ${e.message ?: "Unable to split video"}")
@@ -81,7 +83,7 @@ class SplitService : Service() {
      * Stream-copy boundaries are keyframe-based, so a part may begin slightly before its
      * requested boundary. The original relative audio/video timestamps are retained.
      */
-    private fun split(source: Uri, folderUri: Uri, seconds: Long) {
+    private fun split(source: Uri, folderUri: Uri, seconds: Long, prefix: String) {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(this, source, null)
@@ -134,7 +136,8 @@ class SplitService : Service() {
                     break
                 }
 
-                val fileName = "Part_%03d.mp4".format(part)
+                val safePrefix = prefix.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "Part" }
+                val fileName = "%s_%03d.mp4".format(safePrefix, part)
                 val outputFile = folder.createFile("video/mp4", fileName)
                     ?: error("Cannot create $fileName")
                 var wroteSamples = 0
