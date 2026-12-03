@@ -1,44 +1,211 @@
 package com.zoner.videosplitter
 
-import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
+import android.view.View
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.setPadding
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private var video: Uri? = null
     private var folder: Uri? = null
     private lateinit var status: TextView
+    private lateinit var mode: Spinner
+    private lateinit var duration: EditText
+    private lateinit var prefix: EditText
+    private lateinit var caption: EditText
+    private lateinit var showSerial: CheckBox
+    private lateinit var preview: VideoView
+    private lateinit var estimate: TextView
+
     private val pickVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { video = uri; contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); status.text = "Video selected" }
+        if (uri != null) {
+            video = uri
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            preview.setVideoURI(uri)
+            preview.setOnPreparedListener { player -> player.isLooping = true; preview.start() }
+            status.text = "Video selected • " + (uri.lastPathSegment ?: "Ready")
+            updateEstimate()
+        }
     }
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) { folder = uri; contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION); status.text = "Output folder selected" }
+        if (uri != null) {
+            folder = uri
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            status.text = "Output folder selected"
+        }
     }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28,36,28,24); setBackgroundColor(0xFFF5F7FB.toInt()) }
-        root.addView(TextView(this).apply { text = "ZONER VIDEO SPLITTER"; textSize = 24f; setTextColor(0xFF172554.toInt()) })
-        root.addView(TextView(this).apply { text = "Split videos offline • Original streams"; textSize = 14f; setPadding(0,8,0,28) })
-        status = TextView(this).apply { text = "Choose a video and destination folder"; textSize = 15f; setPadding(0,12,0,16) }; root.addView(status)
-        root.addView(Button(this).apply { text = "1. Select video"; setOnClickListener { pickVideo.launch(arrayOf("video/*")) } })
-        root.addView(Button(this).apply { text = "2. Select output folder"; setOnClickListener { pickFolder.launch(null) } })
-        val duration = EditText(this).apply { hint = "Clip duration in seconds (e.g. 60)"; inputType = 2; setText("60") }; root.addView(duration)
-        root.addView(Button(this).apply {
-            text = "Start splitting"
-            setOnClickListener {
-                val src = video; val dest = folder; val seconds = duration.text.toString().toLongOrNull()
-                if (src == null || dest == null || seconds == null || seconds < 1) { status.text = "Select video, folder and a valid duration."; return@setOnClickListener }
-                val intent = Intent(this@MainActivity, SplitService::class.java).apply {
-                    action = SplitService.ACTION_START; putExtra(SplitService.EXTRA_VIDEO, src.toString()); putExtra(SplitService.EXTRA_FOLDER, dest.toString()); putExtra(SplitService.EXTRA_SECONDS, seconds)
-                }
-                startForegroundService(intent); status.text = "Splitting started. Keep notification visible for progress."
+        window.statusBarColor = Color.rgb(10, 17, 38)
+        window.navigationBarColor = Color.rgb(10, 17, 38)
+
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 24, 20, 28)
+            setBackgroundColor(Color.rgb(10, 17, 38))
+        }
+        page.addView(label("ZONER", 13f, 0xFF8EA5FF.toInt()))
+        page.addView(label("Video Splitter", 30f, Color.WHITE))
+        page.addView(label("Offline video splitting & Shorts maker", 14f, 0xFFB8C3DA.toInt()))
+
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(content)
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16)
+            setBackgroundColor(0xFF17233F.toInt())
+        }
+        content.addView(card, marginParams(LinearLayout.LayoutParams.MATCH_PARENT, -2, 0, 20, 0, 0))
+        card.addView(label("1  •  Choose your video", 18f, Color.WHITE))
+        preview = VideoView(this).apply { setBackgroundColor(Color.BLACK) }
+        card.addView(preview, LinearLayout.LayoutParams(-1, 190))
+        card.addView(actionButton("Choose video") { pickVideo.launch(arrayOf("video/*")) })
+        card.addView(actionButton("Choose output folder") { pickFolder.launch(null) })
+
+        val settings = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16)
+            setBackgroundColor(0xFF17233F.toInt())
+        }
+        content.addView(settings, marginParams(-1, -2, 0, 0, 0, 16))
+        settings.addView(label("2  •  Export settings", 18f, Color.WHITE))
+        settings.addView(label("Export mode", 13f, 0xFFB8C3DA.toInt()))
+        mode = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Original Split • No re-encode", "Shorts Maker • 9:16 with text"))
+        }
+        settings.addView(mode)
+        settings.addView(label("Clip duration (seconds)", 13f, 0xFFB8C3DA.toInt()))
+        duration = input("60", InputType.TYPE_CLASS_NUMBER)
+        settings.addView(duration)
+        estimate = label("Choose a video to estimate output parts", 12f, 0xFF9EAFCE.toInt())
+        settings.addView(estimate)
+        settings.addView(label("Shorts serial prefix", 13f, 0xFFB8C3DA.toInt()))
+        prefix = input("PART", InputType.TYPE_CLASS_TEXT)
+        settings.addView(prefix)
+        showSerial = CheckBox(this).apply {
+            text = "Show part number on video"
+            isChecked = true
+            setTextColor(Color.WHITE)
+        }
+        settings.addView(showSerial)
+        settings.addView(label("Optional caption (bottom overlay)", 13f, 0xFFB8C3DA.toInt()))
+        caption = input("", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+        caption.hint = "Write a short caption…"
+        settings.addView(caption)
+
+        val note = label(
+            "Shorts Maker exports 1080×1920 MP4, keeps the full frame visible (no crop), and adds a serial/caption overlay. This requires re-encoding and can take longer. Empty canvas areas are black in this build.",
+            12f, 0xFFB8C3DA.toInt()
+        )
+        note.setPadding(4, 12, 4, 12)
+        settings.addView(note)
+
+        val run = actionButton("START EXPORT") { startExport() }
+        run.setBackgroundColor(0xFF526DFF.toInt())
+        run.setTextColor(Color.WHITE)
+        content.addView(run, marginParams(-1, 58, 0, 0, 0, 14))
+
+        status = label("Ready • Select a video and output folder", 14f, 0xFFB8C3DA.toInt())
+        content.addView(status)
+        content.addView(label("Zoner Video Splitter • Files stay on your device", 11f, 0xFF7284A6.toInt()))
+        setContentView(page)
+
+        mode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val shorts = position == 1
+                prefix.visibility = if (shorts) View.VISIBLE else View.GONE
+                caption.visibility = if (shorts) View.VISIBLE else View.GONE
+                showSerial.visibility = if (shorts) View.VISIBLE else View.GONE
+                note.visibility = if (shorts) View.VISIBLE else View.GONE
             }
-        })
-        root.addView(TextView(this).apply { text = "Note: stream-copy cuts may move to the nearest keyframe, so clip lengths can vary slightly. No re-encoding is performed."; textSize = 12f; setPadding(0,22,0,0) })
-        setContentView(root)
+        }
     }
+
+    private fun startExport() {
+        val src = video
+        val dest = folder
+        val seconds = duration.text.toString().toLongOrNull()
+        if (src == null || dest == null || seconds == null || seconds < 1) {
+            status.text = "Select a video, output folder and valid duration."
+            return
+        }
+        try {
+            if (mode.selectedItemPosition == 0) {
+                val intent = Intent(this, SplitService::class.java).apply {
+                    action = SplitService.ACTION_START
+                    putExtra(SplitService.EXTRA_VIDEO, src.toString())
+                    putExtra(SplitService.EXTRA_FOLDER, dest.toString())
+                    putExtra(SplitService.EXTRA_SECONDS, seconds)
+                }
+                startForegroundService(intent)
+                status.text = "Original split started • Stream-copy mode"
+            } else {
+                val intent = Intent(this, ShortsExportService::class.java).apply {
+                    action = ShortsExportService.ACTION_EXPORT
+                    putExtra(ShortsExportService.EXTRA_VIDEO, src.toString())
+                    putExtra(ShortsExportService.EXTRA_FOLDER, dest.toString())
+                    putExtra(ShortsExportService.EXTRA_SECONDS, seconds)
+                    putExtra(ShortsExportService.EXTRA_PREFIX, prefix.text.toString())
+                    putExtra(ShortsExportService.EXTRA_CAPTION, caption.text.toString())
+                    putExtra(ShortsExportService.EXTRA_SHOW_PART, showSerial.isChecked)
+                }
+                startForegroundService(intent)
+                status.text = "Shorts export started • 9:16 render in progress"
+            }
+        } catch (e: Exception) {
+            status.text = "Could not start export: ${e.message ?: "Unknown error"}"
+        }
+    }
+
+    private fun updateEstimate() {
+        val src = video ?: return
+        val seconds = duration.text.toString().toLongOrNull()?.coerceAtLeast(1) ?: 60L
+        try {
+            val retriever = android.media.MediaMetadataRetriever()
+            retriever.setDataSource(this, src)
+            val ms = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            retriever.release()
+            val count = if (ms > 0) (ms + seconds * 1000 - 1) / (seconds * 1000) else 0
+            estimate.text = if (count > 0) String.format(Locale.US, "Estimated output: %d parts", count) else "Duration unavailable"
+        } catch (_: Exception) {
+            estimate.text = "Duration estimate unavailable"
+        }
+    }
+
+    private fun input(value: String, type: Int) = EditText(this).apply {
+        setText(value)
+        inputType = type
+        setTextColor(Color.WHITE)
+        setHintTextColor(0xFF8293B2.toInt())
+        setPadding(12, 8, 12, 8)
+        setBackgroundColor(0xFF243454.toInt())
+    }
+
+    private fun label(textValue: String, size: Float, color: Int) = TextView(this).apply {
+        text = textValue
+        textSize = size
+        setTextColor(color)
+        setPadding(0, 6, 0, 10)
+    }
+
+    private fun actionButton(textValue: String, click: () -> Unit) = Button(this).apply {
+        text = textValue
+        isAllCaps = false
+        setOnClickListener { click() }
+    }
+
+    private fun marginParams(w: Int, h: Int, l: Int, t: Int, r: Int, b: Int) =
+        LinearLayout.LayoutParams(w, h).apply { setMargins(l, t, r, b) }
 }
