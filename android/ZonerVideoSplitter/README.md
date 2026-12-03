@@ -27,3 +27,10 @@ GitHub Actions workflow `.github/workflows/zoner-video-splitter-android.yml` bui
 
 ## 100-feature delivery plan
 The requested 100-feature scope will be delivered in tested batches rather than represented by non-working placeholder buttons. This first batch is the foundation. Advanced rendering, batch queue, presets/history, trimming/audio tools, backgrounds, watermark, thumbnail tools, and optional on-device AI remain pending until implemented and tested. Build success alone does not establish compatibility on every phone; physical-device testing is still required.
+
+
+## Version 0.6.0 — export format controls
+- Shorts Maker now supports portrait 9:16, square 1:1, landscape 16:9 and custom output dimensions.
+- Output resolution presets: 480p, 720p and 1080p, plus custom dimensions (144–4096 px, even dimensions applied).
+- Export frame and overlay bitmap dimensions follow the selected output dimensions.
+- These are configurable render options; actual encoder support and speed depend on the source codec and phone hardware.
