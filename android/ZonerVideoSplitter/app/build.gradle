@@ -11,8 +11,8 @@ android {
         applicationId 'com.zoner.videosplitter'
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName '0.3.0'
+        versionCode 4
+        versionName '0.4.0'
     }
 
     // This creates an installable Release-variant APK for device testing.
@@ -38,4 +38,7 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.15.0'
     implementation 'androidx.activity:activity-ktx:1.10.0'
     implementation 'androidx.documentfile:documentfile:1.0.1'
+    implementation 'androidx.media3:media3-common:1.5.1'
+    implementation 'androidx.media3:media3-effect:1.5.1'
+    implementation 'androidx.media3:media3-transformer:1.5.1'
 }
