@@ -21,6 +21,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var prefix: EditText
     private lateinit var caption: EditText
     private lateinit var filePrefix: EditText
+    private lateinit var aspect: Spinner
+    private lateinit var resolution: Spinner
+    private lateinit var customWidth: EditText
+    private lateinit var customHeight: EditText
     private lateinit var showSerial: CheckBox
     private lateinit var preview: VideoView
     private lateinit var estimate: TextView
@@ -121,6 +125,37 @@ class MainActivity : ComponentActivity() {
         caption = input("", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
         caption.hint = "Write a short caption…"
         settings.addView(caption)
+        settings.addView(label("Aspect ratio", 13f, 0xFFB8C3DA.toInt()))
+        aspect = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("9:16 • Shorts / Reels", "1:1 • Square", "16:9 • Landscape", "Custom ratio"))
+        }
+        settings.addView(aspect)
+        settings.addView(label("Output resolution", 13f, 0xFFB8C3DA.toInt()))
+        resolution = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("480p • Fast", "720p • Recommended", "1080p • High", "Custom dimensions"))
+            setSelection(2)
+        }
+        settings.addView(resolution)
+        val customDimensions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        customWidth = input("1080", InputType.TYPE_CLASS_NUMBER)
+        customHeight = input("1920", InputType.TYPE_CLASS_NUMBER)
+        customWidth.hint = "Width"; customHeight.hint = "Height"
+        customDimensions.addView(customWidth, LinearLayout.LayoutParams(0, -2, 1f))
+        customDimensions.addView(customHeight, LinearLayout.LayoutParams(0, -2, 1f))
+        settings.addView(customDimensions)
+        customDimensions.visibility = View.GONE
+        resolution.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                customDimensions.visibility = if (position == 3) View.VISIBLE else View.GONE
+            }
+        }
+        aspect.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position == 3) customDimensions.visibility = View.VISIBLE
+            }
+        }
 
         val note = label(
             "Shorts Maker exports 1080×1920 MP4, keeps the full frame visible (no crop), and adds a serial/caption overlay. This requires re-encoding and can take longer. Empty canvas areas are black in this build.",
@@ -180,6 +215,10 @@ class MainActivity : ComponentActivity() {
                     putExtra(ShortsExportService.EXTRA_CAPTION, caption.text.toString())
                     putExtra(ShortsExportService.EXTRA_SHOW_PART, showSerial.isChecked)
                     putExtra(ShortsExportService.EXTRA_FILE_PREFIX, filePrefix.text.toString())
+                    putExtra(ShortsExportService.EXTRA_ASPECT, aspect.selectedItemPosition)
+                    putExtra(ShortsExportService.EXTRA_RESOLUTION, resolution.selectedItemPosition)
+                    putExtra(ShortsExportService.EXTRA_WIDTH, customWidth.text.toString().toIntOrNull() ?: 1080)
+                    putExtra(ShortsExportService.EXTRA_HEIGHT, customHeight.text.toString().toIntOrNull() ?: 1920)
                 }
                 startForegroundService(intent)
                 status.text = "Shorts export started • 9:16 render in progress"
