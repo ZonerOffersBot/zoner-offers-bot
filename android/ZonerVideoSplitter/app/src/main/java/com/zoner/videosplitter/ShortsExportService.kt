@@ -41,6 +41,7 @@ class ShortsExportService : Service() {
         const val EXTRA_PREFIX = "prefix"
         const val EXTRA_CAPTION = "caption"
         const val EXTRA_SHOW_PART = "show_part"
+        const val EXTRA_FILE_PREFIX = "file_prefix"
         private const val CHANNEL = "zoner_shorts_export"
         private const val NOTIFICATION_ID = 72
     }
@@ -54,6 +55,7 @@ class ShortsExportService : Service() {
     private var part = 1
     private var totalParts = 1
     private var prefix = "PART"
+    private var filePrefix = "Part"
     private var caption = ""
     private var showPart = true
     private var activeTransformer: Transformer? = null
@@ -82,6 +84,7 @@ class ShortsExportService : Service() {
             prefix = intent.getStringExtra(EXTRA_PREFIX)?.trim()?.take(18)?.ifBlank { "PART" } ?: "PART"
             caption = intent.getStringExtra(EXTRA_CAPTION)?.trim()?.take(100) ?: ""
             showPart = intent.getBooleanExtra(EXTRA_SHOW_PART, true)
+            filePrefix = intent.getStringExtra(EXTRA_FILE_PREFIX)?.trim()?.take(32)?.ifBlank { "Part" } ?: "Part"
             cancelled = false
             Thread {
                 try {
@@ -167,7 +170,8 @@ class ShortsExportService : Service() {
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                     try {
-                        val name = "Part_%03d.mp4".format(part)
+                        val safePrefix = filePrefix.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "Part" }
+                        val name = "%s_%03d.mp4".format(safePrefix, part)
                         val output = destination?.createFile("video/mp4", name) ?: error("Cannot create $name")
                         contentResolver.openOutputStream(output.uri, "w")?.use { out ->
                             FileInputStream(temp).use { input -> input.copyTo(out) }
