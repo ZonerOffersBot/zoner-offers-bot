@@ -42,6 +42,10 @@ class ShortsExportService : Service() {
         const val EXTRA_CAPTION = "caption"
         const val EXTRA_SHOW_PART = "show_part"
         const val EXTRA_FILE_PREFIX = "file_prefix"
+        const val EXTRA_ASPECT = "aspect"
+        const val EXTRA_RESOLUTION = "resolution"
+        const val EXTRA_WIDTH = "width"
+        const val EXTRA_HEIGHT = "height"
         private const val CHANNEL = "zoner_shorts_export"
         private const val NOTIFICATION_ID = 72
     }
@@ -56,6 +60,8 @@ class ShortsExportService : Service() {
     private var totalParts = 1
     private var prefix = "PART"
     private var filePrefix = "Part"
+    private var outputWidth = 1080
+    private var outputHeight = 1920
     private var caption = ""
     private var showPart = true
     private var activeTransformer: Transformer? = null
@@ -85,6 +91,20 @@ class ShortsExportService : Service() {
             caption = intent.getStringExtra(EXTRA_CAPTION)?.trim()?.take(100) ?: ""
             showPart = intent.getBooleanExtra(EXTRA_SHOW_PART, true)
             filePrefix = intent.getStringExtra(EXTRA_FILE_PREFIX)?.trim()?.take(32)?.ifBlank { "Part" } ?: "Part"
+            val aspectMode = intent.getIntExtra(EXTRA_ASPECT, 0)
+            val resolutionMode = intent.getIntExtra(EXTRA_RESOLUTION, 2)
+            val base = when (resolutionMode) { 0 -> 480; 1 -> 720; else -> 1080 }
+            val dimensions = when (aspectMode) {
+                1 -> base to base
+                2 -> (base * 16 / 9) to base
+                3 -> intent.getIntExtra(EXTRA_WIDTH, 1080) to intent.getIntExtra(EXTRA_HEIGHT, 1920)
+                else -> base to (base * 16 / 9)
+            }
+            outputWidth = if (resolutionMode == 3 || aspectMode == 3) intent.getIntExtra(EXTRA_WIDTH, dimensions.first) else dimensions.first
+            outputHeight = if (resolutionMode == 3 || aspectMode == 3) intent.getIntExtra(EXTRA_HEIGHT, dimensions.second) else dimensions.second
+            require(outputWidth in 144..4096 && outputHeight in 144..4096) { "Custom dimensions must be between 144 and 4096 pixels" }
+            if (outputWidth % 2 != 0) outputWidth--
+            if (outputHeight % 2 != 0) outputHeight--
             cancelled = false
             Thread {
                 try {
@@ -115,8 +135,12 @@ class ShortsExportService : Service() {
         val start = nextStartMs
         val end = minOf(start + clipMs, durationMs)
         val label = String.format(Locale.US, "%s %03d", prefix, part)
-        val overlayBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+        val overlayBitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        val sx = outputWidth / 1080f
+        val sy = outputHeight / 1920f
+        val scale = minOf(sx, sy)
         val canvas = Canvas(overlayBitmap)
+        canvas.scale(sx, sy)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textAlign = Paint.Align.CENTER
@@ -158,7 +182,7 @@ class ShortsExportService : Service() {
         val effects = Effects(
             emptyList(),
             listOf(
-                Presentation.createForWidthAndHeight(1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT),
+                Presentation.createForWidthAndHeight(outputWidth, outputHeight, Presentation.LAYOUT_SCALE_TO_FIT),
                 OverlayEffect(listOf(overlay))
             )
         )
