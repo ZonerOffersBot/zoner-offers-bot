@@ -1,0 +1,35 @@
+name: Build Zoner Video Splitter APK
+
+on:
+  push:
+    paths:
+      - 'android/ZonerVideoSplitter/**'
+      - '.github/workflows/zoner-video-splitter-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Build debug APK
+        working-directory: android/ZonerVideoSplitter
+        run: gradle --no-daemon assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: zoner-video-splitter-debug-apk
+          path: android/ZonerVideoSplitter/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
