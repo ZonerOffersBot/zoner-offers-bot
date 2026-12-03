@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var duration: EditText
     private lateinit var prefix: EditText
     private lateinit var caption: EditText
+    private lateinit var filePrefix: EditText
     private lateinit var showSerial: CheckBox
     private lateinit var preview: VideoView
     private lateinit var estimate: TextView
@@ -88,6 +89,23 @@ class MainActivity : ComponentActivity() {
         settings.addView(label("Clip duration (seconds)", 13f, 0xFFB8C3DA.toInt()))
         duration = input("60", InputType.TYPE_CLASS_NUMBER)
         settings.addView(duration)
+        val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(30, 60, 90, 180).forEach { seconds ->
+            presets.addView(Button(this).apply {
+                text = "${seconds}s"
+                isAllCaps = false
+                setOnClickListener { duration.setText(seconds.toString()); updateEstimate() }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        settings.addView(presets)
+        settings.addView(label("Custom output filename prefix", 13f, 0xFFB8C3DA.toInt()))
+        filePrefix = input("Part", InputType.TYPE_CLASS_TEXT)
+        settings.addView(filePrefix)
+        duration.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { updateEstimate() }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
         estimate = label("Choose a video to estimate output parts", 12f, 0xFF9EAFCE.toInt())
         settings.addView(estimate)
         settings.addView(label("Shorts serial prefix", 13f, 0xFFB8C3DA.toInt()))
@@ -148,6 +166,7 @@ class MainActivity : ComponentActivity() {
                     putExtra(SplitService.EXTRA_VIDEO, src.toString())
                     putExtra(SplitService.EXTRA_FOLDER, dest.toString())
                     putExtra(SplitService.EXTRA_SECONDS, seconds)
+                    putExtra(SplitService.EXTRA_PREFIX, filePrefix.text.toString())
                 }
                 startForegroundService(intent)
                 status.text = "Original split started • Stream-copy mode"
@@ -160,6 +179,7 @@ class MainActivity : ComponentActivity() {
                     putExtra(ShortsExportService.EXTRA_PREFIX, prefix.text.toString())
                     putExtra(ShortsExportService.EXTRA_CAPTION, caption.text.toString())
                     putExtra(ShortsExportService.EXTRA_SHOW_PART, showSerial.isChecked)
+                    putExtra(ShortsExportService.EXTRA_FILE_PREFIX, filePrefix.text.toString())
                 }
                 startForegroundService(intent)
                 status.text = "Shorts export started • 9:16 render in progress"
