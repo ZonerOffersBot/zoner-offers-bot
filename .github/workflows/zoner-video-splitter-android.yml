@@ -1,4 +1,4 @@
-name: Build Zoner Video Splitter APK
+name: Build Zoner Video Splitter Release APK
 
 on:
   push:
@@ -25,13 +25,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
+      - name: Build signed Release APK
         working-directory: android/ZonerVideoSplitter
-        run: gradle --no-daemon --stacktrace assembleDebug
-      - name: Upload APK
+        run: gradle --no-daemon --stacktrace assembleRelease
+      - name: Upload installable Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: zoner-video-splitter-debug-apk
-          path: android/ZonerVideoSplitter/app/build/outputs/apk/debug/app-debug.apk
+          name: zoner-video-splitter-release-apk
+          path: android/ZonerVideoSplitter/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
