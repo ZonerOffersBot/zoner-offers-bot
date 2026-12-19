@@ -1,30 +1,36 @@
-# MILAP — Har Zaroorat Ka Sahi Saathi
+# KAAM SANGAM
+**Tagline:** Har Zaroorat, Ek Jagah.  
+Mobile-first local-services discovery platform starting in Meerut, India.
 
-A simple, mobile-first local-services discovery website. Initial pilot: Meerut.
+## Included in this foundation
+- Responsive Hindi-first landing page, category cards and service/locality search.
+- Separate Customer and Service Provider signup/login selection.
+- Google OAuth button and callback flow (requires Supabase + Google provider configuration).
+- Email/password signup and login.
+- Supabase schema foundation with RLS and protection against self-changing account roles.
+- Public contact fields are intended to be opt-in by providers.
 
-## Current foundation
-- Responsive homepage and service categories
-- Separate Customer / Service Provider email-password signup and login UI
-- Supabase Auth integration
-- Provider listing search (once Supabase is configured)
-- Initial Supabase schema with row-level security
-- No booking, platform payment, commission, or mandatory subscription
+## Business rules
+- Free for customers and providers. No booking, platform payments, commission or mandatory subscription.
+- Customers initiate contact; providers cannot approach customers unsolicited.
+- Customers choose whether to share personal phone/location.
+- Customer and provider negotiate labour, material and payment directly.
+- Verification badge only after actual admin review. Admin review UI is not implemented yet.
 
-## Run locally
-1. Install Node.js 20.9+.
-2. Copy `.env.example` to `.env.local`.
-3. Create a Supabase project and add its Project URL and anon/publishable key.
-4. Run `supabase/schema.sql` in the Supabase SQL Editor.
-5. Run `npm install` then `npm run dev`.
-6. Open http://localhost:3000.
+## Setup
+1. Use Node.js 20.9+ and create a Supabase project.
+2. Copy .env.example to .env.local and set the Supabase Project URL and anon/publishable key.
+3. Run supabase/schema.sql in the Supabase SQL Editor on a fresh project.
+4. Enable Google provider in Supabase Authentication and add Google OAuth Client ID and Client Secret from Google Cloud Console.
+5. Add Supabase Auth callback URL (https://YOUR_PROJECT.supabase.co/auth/v1/callback) to Google OAuth authorized redirect URIs.
+6. In Supabase URL Configuration, add http://localhost:3000/auth/callback and your production site's /auth/callback to allowed redirect URLs.
+7. Run npm install, npm run dev, then open http://localhost:3000.
 
-## Deploy
-Connect this repository to a Next.js-compatible host such as Cloudflare Pages (using the current Next.js/OpenNext deployment instructions) or another free-tier host. Set the two environment variables from `.env.example`.
+## Environment
+Only Supabase URL and public anon/publishable key belong in .env.local. Never expose the service-role key in browser code.
 
-## Important
-- Never put a Supabase service-role key in browser code or a NEXT_PUBLIC variable.
-- Email/password signup needs email confirmation settings configured in Supabase.
-- Phone/SMS OTP is intentionally not enabled because reliable SMS usually has a per-message cost.
-- Admin verification and moderation controls are not yet implemented. Do not treat a provider as verified unless an admin has checked their evidence.
-- Messaging, reviews moderation, provider profile editing, and admin dashboard are planned next.
-- Free hosting/database plans have quotas and may change; check current provider limits before launch.
+## Not yet implemented
+Customer/provider dashboards, provider onboarding editor, real-time chat, image storage, saved-provider UI, admin verification/moderation panel, full review flow, abuse controls, legal pages, automated tests and production deployment. Not production-ready until these are built and tested.
+
+## Deployment
+Deploy to a Next.js-compatible host after build verification. Free-tier quotas and current adapter support must be checked. This repository update does not deploy a live website.
