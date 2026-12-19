@@ -6,7 +6,20 @@ create table if not exists public.provider_services(id uuid primary key default 
 create table if not exists public.reviews(id uuid primary key default gen_random_uuid(),provider_id uuid not null references public.provider_profiles(id) on delete cascade,customer_id uuid not null references public.profiles(id) on delete cascade,rating integer not null check(rating between 1 and 5),review_text text,moderation_status text not null default 'pending' check(moderation_status in('pending','published','rejected')),created_at timestamptz not null default now(),unique(provider_id,customer_id));
 create table if not exists public.reports(id uuid primary key default gen_random_uuid(),reporter_id uuid not null references public.profiles(id) on delete cascade,provider_id uuid not null references public.provider_profiles(id) on delete cascade,reason text not null,details text,status text not null default 'open' check(status in('open','reviewing','resolved','dismissed')),created_at timestamptz not null default now());
 create table if not exists public.saved_providers(customer_id uuid not null references public.profiles(id) on delete cascade,provider_id uuid not null references public.provider_profiles(id) on delete cascade,created_at timestamptz not null default now(),primary key(customer_id,provider_id));
-create or replace function public.prevent_profile_role_change() returns trigger language plpgsql set search_path=public as $$ begin if new.role is distinct from old.role and coalesce(auth.role(),'')<>'service_role' then raise exception 'Profile role cannot be changed by account owner'; end if; return new; end; $$;
+create or replace function public.prevent_profile_role_change() returns trigger language plpgsql set search_path=public as $$
+begin
+ if old.role_selected and (new.role is distinct from old.role or new.role_selected is distinct from old.role_selected) then
+  raise exception 'Account type is locked after initial selection';
+ end if;
+ if not old.role_selected and new.role_selected and new.role not in('customer','provider') then
+  raise exception 'Invalid initial account type';
+ end if;
+ if not old.role_selected and not new.role_selected and new.role is distinct from old.role then
+  raise exception 'Invalid account type change';
+ end if;
+ return new;
+end;
+$$;
 drop trigger if exists protect_profile_role on public.profiles;
 create trigger protect_profile_role before update on public.profiles for each row execute function public.prevent_profile_role_change();
 create or replace function public.ensure_my_profile(requested_role text) returns text language plpgsql security definer set search_path=public,auth as $$ declare uid uuid:=auth.uid(); begin if uid is null then raise exception 'Authentication required'; end if; if requested_role not in('customer','provider') then raise exception 'Invalid account type'; end if; if exists(select 1 from public.profiles where id=uid) then\n  if not (select role_selected from public.profiles where id=uid) then\n   update public.profiles set role=requested_role,role_selected=true where id=uid;\n   if requested_role='provider' then insert into public.provider_profiles(id,display_name) values(uid,coalesce((select raw_user_meta_data->>'full_name' from auth.users where id=uid),'')) on conflict(id) do nothing; end if;\n   return requested_role;\n  end if;\n  return(select role from public.profiles where id=uid);\n end if; insert into public.profiles(id,role,full_name) values(uid,requested_role,coalesce((select raw_user_meta_data->>'full_name' from auth.users where id=uid),'')); if requested_role='provider' then insert into public.provider_profiles(id,display_name) values(uid,coalesce((select raw_user_meta_data->>'full_name' from auth.users where id=uid),'')); end if; return requested_role; end; $$;
